@@ -1,0 +1,87 @@
+LAB6 Deliverable 2 - Designing a Minimal Solver
+================================================
+
+Setup: f1_i and f2_i are the unit bearing vectors of correspondence i in the
+camera at t1 and at t2 (calibrated, undistorted). The relative pose (R, t) maps
+a point from camera 2 to camera 1: p1 = R p2 + t. R is known from the gyroscope
+(integrated between t1 and t2); t is unknown and, from images only, can be
+recovered only up to scale.
+
+
+a) Minimal solver for the translation
+-------------------------------------
+
+Unknowns: t up to scale, i.e. a unit vector = 2 degrees of freedom. Each
+correspondence gives one scalar equation, so the minimal solver uses
+2 correspondences (vs 5 for Nister).
+
+Equation. With depths l1, l2 > 0:  l1 f1 = l2 R f2 + t.
+So t, f1 and R f2 lie in one plane (the epipolar plane), i.e. the epipolar
+constraint f1^T [t]x R f2 = 0 becomes
+
+    t . n_i = 0,    n_i = f1_i x (R f2_i)                         (1)
+
+which is LINEAR in t (no polynomial system as for 5 points).
+
+Solution. Two correspondences give two planes through the origin; t lies on
+both, hence on their intersection:
+
+    t = (n_1 x n_2) / || n_1 x n_2 ||                              (2)
+
+(equivalently t spans the null space of the 2x3 matrix [n_1^T; n_2^T]).
+
+Sign. (2) fixes t up to sign. Crossing l1 f1 - l2 R f2 = t with R f2 and with
+f1 gives the depths
+
+    l1 = (t x R f2) . n / ||n||^2,     l2 = (t x f1) . n / ||n||^2
+
+Keep the sign of t for which l1 > 0 and l2 > 0 for both points (if the two
+points disagree, the sample is rejected).
+
+Degenerate cases: n_i = 0 when f1_i is parallel to R f2_i (no parallax, e.g. a
+point at infinity or zero translation), and n_1 parallel to n_2 when both
+points lie in the same epipolar plane; in both cases (2) is undefined.
+
+Cost: two cross products and a normalisation, so a RANSAC iteration is very
+cheap and only 2 points have to be inliers.
+
+With N > 2 inliers the same constraint (1) gives a least-squares solution: t is
+the right singular vector of A = [n_1^T; ...; n_N^T] with the smallest singular
+value (again with the sign fixed by cheirality).
+
+
+b) [Optional] RANSAC with the 2-point solver
+--------------------------------------------
+
+Inputs: correspondences {(f1_i, f2_i)}, i = 1..N, rotation R from the IMU,
+threshold tau (angle, e.g. 1-2 pixels / focal length), confidence p (0.99).
+
+    best_inliers = {}
+    K = infinity, k = 0
+    while k < K:
+        k = k + 1
+        pick 2 different random indices i, j
+        n_i = f1_i x R f2_i,  n_j = f1_j x R f2_j
+        if ||n_i x n_j|| < 1e-9: continue                  # degenerate sample
+        t = (n_i x n_j) / ||n_i x n_j||
+        fix the sign of t (depths l1, l2 > 0 for i and j), else continue
+
+        # score: angle between f1_m and the epipolar plane of point m
+        inliers = { m : |f1_m . (t x R f2_m)| / ||t x R f2_m|| < sin(tau)
+                        and the depths of m are positive }
+
+        if |inliers| > |best_inliers|:
+            best_inliers = inliers, best_t = t
+            w = |best_inliers| / N                         # inlier ratio
+            K = log(1 - p) / log(1 - w^2)                  # adaptive stop
+
+    # refinement on all inliers (least squares on (1))
+    A = rows n_m^T for m in best_inliers
+    t = right singular vector of A for the smallest singular value
+    fix the sign of t by cheirality (majority of inliers with l1, l2 > 0)
+    return R, t (unit norm), best_inliers
+
+Number of iterations: a sample has only 2 points, so the expected number of
+iterations is 1 / (1 - eps)^2, e.g. 4 for eps = 0.5 (32 for the 5-point method),
+and N = log(0.01)/log(1 - 0.5^2) = 17 iterations for 99 % confidence (146 for
+the 5-point method).

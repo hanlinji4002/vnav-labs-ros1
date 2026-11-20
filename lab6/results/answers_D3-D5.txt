@@ -1,0 +1,68 @@
+LAB6 answers, Deliverables 3-5
+==============================
+
+Table: results/stats.md (built by code/scripts/plot_rpe.py from the per-frame logs).
+Figures: results/figures (report figures, made by code/figures/make_figures.py) and
+results/figures/plot_rpe (quick plots of code/scripts/plot_rpe.py).
+Data: office sequence, 3890 RGB + depth images (720 x 480) and 200 Hz odometry over 237 s,
+converted from ROS 2 to ROS 1 with rosbags 0.11.9. Bag played at real speed: the node
+processes about every second image (median 0.10 s and 5.5 cm of motion between frames).
+Software: ROS Noetic, OpenCV 4.2 + SIFT (Lab 5 tracker), OpenGV (ethz-asl master).
+
+
+Deliverable 3 - Initial Setup
+-----------------------------
+The camera_info of the bag (720 x 480, fx = fy = 415.69, cx = 360, cy = 240, D = 0)
+equals the intrinsics in the starter code. calibrateKeypoints() undistorts the matched
+keypoints with cv::undistortPoints() and returns unit bearing vectors; it is called on every
+pair before RANSAC. Screenshot of the check: d3_terminal.png.
+
+
+Deliverable 4 - 2D-2D Correspondences
+-------------------------------------
+5-point (NISTER) and 8-point (EIGHTPT) with CentralRelativePoseSacProblem, 2-point with
+TranslationOnlySacProblem and the ground-truth relative rotation. Inlier threshold about
+1 pixel, adaptive RANSAC (99 %, at most 1000 iterations), then the model is re-estimated on
+all inliers. RPE with unit translations (rotation: chordal distance, also given in degrees).
+
+  Method (RANSAC)   rot median   rot < 1 deg   tran median (unit)   tran < 0.5   tran < 0.1
+  5-point           0.357 deg    91 %          0.291                66 %         20 %
+  8-point           0.230 deg    97 %          0.213                82 %         22 %
+  2-point           0 (GT R)     100 %         0.071                83 %         57 %
+
+Plots over time: fig_rot_2d.png, fig_tran_2d.png (and plot_rpe/rot_2d_ransac.png,
+plot_rpe/tran_2d_ransac.png). The 5-point and 8-point methods reach the handout expectation
+(most frames below 1 deg and 0.5); the translation direction is the weak part, because the
+camera moves only about 5 cm between frames at a scene depth of a few metres. The 2-point
+method, with the rotation known, gets most frames below 0.1. Here the 8-point method is
+slightly better than the 5-point method.
+
+Optional, without RANSAC (all matches): 5-point 19.3 deg / 1.22, 8-point 1.40 deg / 0.64,
+2-point - / 0.50 (rot / tran medians): the outliers make the solutions unusable, the 5-point
+solver most of all (fig_summary.png, plot_rpe/*_noransac.png).
+
+Re-estimation on the inliers: with only the model of the best minimal sample the medians are
+5-point 0.406 deg / 0.343, 8-point 0.245 deg / 0.234, 2-point 0.133 (stats.md, "minimal sample").
+
+The rotation errors of all methods grow with the rotation between the frames (straight flight
+vs. turns, fig_rot_vs_turn.png), and the translation errors shrink with the motion between the
+frames (fig_tran_vs_motion.png).
+
+
+Deliverable 5 - 3D-3D Correspondences
+-------------------------------------
+Depth (z coordinate, checked with scripts in code/checks) turns the matches into 3D points;
+Arun's method in PointCloudSacProblem, inlier threshold 5 cm, then Arun on all inliers.
+No ground-truth scale is used.
+
+  rotation: median 0.058 deg, 60 % of the frames below 0.1 deg
+  translation: median 0.047 between unit vectors (81 % below 0.1), 1.17 cm in metres
+  (median motion 4.9 cm between frames)
+
+Plots: fig_arun.png (plot_rpe/arun_ransac.png). The rotation error is about 0.025 deg on
+straight segments and 0.36 deg in turns. Minimal sample only: 0.189 deg / 0.202.
+Without RANSAC: 0.777 deg / 0.926.
+
+Screenshots of a run (RViz with the ground-truth and estimated camera pose, matches green =
+inliers, red = outliers): desktop_5pt_ransac.png, view_5pt_ransac.png,
+view_5pt_noransac.png, view_arun_ransac.png, rviz3d_*.png.

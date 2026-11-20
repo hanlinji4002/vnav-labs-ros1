@@ -52,3 +52,19 @@ Keypoint detection, description and matching with SIFT, SURF, ORB and FAST+BRIEF
 | [`lab5/code`](lab5/code) | Code (the five trackers, optical flow, SIFT/SURF/BRIEF built on the system OpenCV 4.2, scripts) for an Apple-silicon Mac (Ubuntu 20.04 arm64 virtual machine) |
 | [`lab5/deliverable12answer`](lab5/deliverable12answer) | Answers to Deliverables 1 and 2 |
 | [`lab5/results`](lab5/results) | Figures, statistics tables and answers to Deliverables 3-8 |
+
+## LAB6: UAV Visual Localization
+
+Frame-to-frame relative pose of the drone camera with OpenGV on the office sequence of the TESSE simulator (3890 RGB and depth images, 237 s): 2D-2D with Nistér's 5-point, the 8-point and the 2-point method (rotation known), 3D-3D with Arun's method on the depth images, each inside RANSAC, evaluated by the relative pose error (RPE) against the ground truth. Median RPE of every method:
+
+![Median rotation and translation RPE of all methods](lab6/results/figures/fig_summary.png)
+
+- With RANSAC and re-estimation on the inliers: 5-point 0.36° and 0.29, 8-point 0.23° and 0.21 (rotation, translation between unit vectors); 2-point 0.071; Arun 0.058° and 1.2 cm, with the metric scale from the depth.
+- Without RANSAC (optional) the outliers ruin the estimates, e.g. 19.3° for the 5-point method.
+
+| Folder | Content |
+|---|---|
+| [`lab6/lab6要求.md`](lab6/lab6要求.md) | Requirements of the lab |
+| [`lab6/code`](lab6/code) | Code (the four estimators with and without RANSAC, RPE, OpenGV patch, data conversion, demo scripts) for an Apple-silicon Mac (Ubuntu 20.04 arm64 virtual machine) |
+| [`lab6/deliverable12answer`](lab6/deliverable12answer) | Answers to Deliverables 1 and 2 |
+| [`lab6/results`](lab6/results) | Figures, screenshots, statistics table and answers to Deliverables 3-5 |

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="dataset" default="office_ros1.bag" />
+  <arg name="path_to_dataset" default="$(eval env('HOME') + '/Desktop/LAB6/downloads/' + arg('dataset'))"/>
+  <!-- 0: 5-point Nister, 1: 8-point Longuet-Higgins, 2: 2-point (known R), 3: Arun 3-point -->
+  <arg name="pose_estimator" default="0"/>
+  <arg name="use_ransac" default="true"/>
+  <arg name="scale_translation" default="1"/>
+  <arg name="log_file" default=""/>
+  <!-- re-estimate the model on all RANSAC inliers -->
+  <arg name="refine" default="true"/>
+  <arg name="rate" default="1.0"/>
+  <arg name="rviz" default="true"/>
+  <arg name="show_matches" default="true"/>
+  <!-- save the matches image of the first frame at or after time stamp save_view_stamp [s] to this file -->
+  <arg name="save_view" default=""/>
+  <arg name="save_view_stamp" default="0"/>
+  <!-- screen position of the matches window, -1 = window manager decides -->
+  <arg name="view_x" default="-1"/>
+  <arg name="view_y" default="-1"/>
+  <arg name="rviz_config" default="$(find lab_6)/rviz/office.rviz"/>
+  <!-- e.g. "xterm -geometry 100x20 -e" to pause the bag with space (xterm not installed here) -->
+  <arg name="play_prefix" default=""/>
+  <!-- extra rosbag play options, e.g. "-u 30" to play only 30 s -->
+  <arg name="play_args" default=""/>
+
+  <node name="lab_6" pkg="lab_6" type="pose_estimation" output="screen"
+    args="--use_ransac=$(arg use_ransac)
+    --pose_estimator=$(arg pose_estimator)
+    --scale_translation=$(arg scale_translation)
+    --show_matches=$(arg show_matches)
+    --refine=$(arg refine)
+    --save_view=$(arg save_view)
+    --save_view_stamp=$(arg save_view_stamp)
+    --view_x=$(arg view_x)
+    --view_y=$(arg view_y)
+    --log_file=$(arg log_file)">
+    <remap from="/ground_truth_pose" to="/tesse/odom"/>
+    <remap from="/rgb_images_topic" to="/tesse/left_cam/rgb/image_raw"/>
+    <remap from="/depth_images_topic" to="/tesse/depth_cam/mono/image_raw"/>
+  </node>
+
+  <node if="$(arg rviz)" name="viz" pkg="rviz" type="rviz" args="-d $(arg rviz_config)" />
+  <!-- poses are published in the frame "world"; make it known to tf so that RViz does not warn -->
+  <node if="$(arg rviz)" name="world_frame" pkg="tf2_ros" type="static_transform_publisher" args="0 0 0 0 0 0 world map"/>
+
+  <!-- The launch ends when the bag is over -->
+  <node name="rosbag" pkg="rosbag" type="play" output="screen" required="true" launch-prefix="$(arg play_prefix)"
+    args="--clock -d 2 -r $(arg rate) $(arg play_args) $(arg path_to_dataset)"/>
+</launch>
