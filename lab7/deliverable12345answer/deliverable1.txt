@@ -1,0 +1,84 @@
+LAB7 Deliverable 1 - Spy Game
+=============================
+
+The handout shows the block sparsity pattern of the information matrix (the
+coefficient matrix J^T J of the Gauss-Newton normal equations) of a
+landmark-based SLAM problem. A block (a, b) is non-zero exactly when at least
+one measurement involves both variables a and b. The pattern was read from the
+handout image cell by cell (code/figures/fig_spy.py; figure:
+results/figures/fig_spy.png). It is symmetric and has three parts: the
+pose-pose block (top left), the landmark-landmark block (bottom right, diagonal
+because no measurement links two landmarks) and the pose-landmark blocks, which
+record which pose observes which landmark. Poses are x1..x8, landmarks l1..l12.
+
+
+Reading the pattern
+-------------------
+1) Number of poses: 8. The pose block has eight block rows and is block
+   tridiagonal: every pose is linked only to its predecessor and its
+   successor, i.e. the odometry chain x1 - x2 - ... - x8.
+
+2) Number of landmarks: 12 (twelve entries in the diagonal landmark block).
+
+3) Landmarks seen by the current (last) pose: row x8 has five non-zero blocks
+   in the landmark columns, so x8 observes 5 landmarks: l7, l9, l10, l11, l12.
+
+4) Pose with the most observations: x1..x8 observe 2, 3, 3, 4, 4, 4, 4, 5
+   landmarks, so the last pose x8 has observed the most.
+
+5) Poses that observed the 2nd landmark: column l2 is non-zero in the rows
+   x1, x2 and x3.
+
+
+Marginalization
+---------------
+Marginalizing a variable v replaces the information matrix by the Schur
+complement  L_rr - L_rv L_vv^-1 L_vr  of the remaining variables r. The product
+L_rv L_vv^-1 L_vr is non-zero for every pair of variables that were both linked
+to v: all neighbours of v become pairwise connected, and blocks that were zero
+before are fill-in.
+
+6) Marginalizing the 2nd landmark: the neighbours of l2 are x1, x2, x3. The
+   pairs (x1, x2) and (x2, x3) are already linked by odometry, so the only new
+   block is (x1, x3) and its transpose. The row and column of l2 disappear, the
+   diagonal blocks of x1, x2, x3 change value, the rest is unchanged.
+
+7) Marginalizing the past poses x1..x7: x8 and the twelve landmarks remain.
+   The eliminated poses form one connected chain, so every variable linked to
+   any of them ends up linked to every other one: x8 and the ten landmarks
+   l1..l10 become a single dense block. Only l11 and l12, seen by x8 alone,
+   keep their sparse rows. The landmark block is no longer diagonal - the
+   situation of filter-based SLAM: keeping only the current pose makes the map
+   dense.
+
+8) Marginalization without fill-in: a variable can be removed without changing
+   the pattern if its neighbours are already pairwise linked. Eliminating each
+   of the twenty variables one at a time gives the landmarks l3, l5, l8, l9,
+   l10 (each seen by two consecutive poses) and l11, l12 (each seen by a single
+   pose). The clearest cases are l11 and l12: their elimination only modifies
+   the diagonal block of x8. Every pose creates fill-in, because each pose
+   observes at least two landmarks and landmarks are never linked to each
+   other; the other landmarks link poses that are not adjacent.
+
+
+Reduced camera matrices of two datasets
+---------------------------------------
+The two spy plots show the pose-pose block after all landmarks have been
+eliminated. Two poses are coupled whenever they observe a common landmark, so
+the plot is a co-visibility matrix.
+
+- Left plot (about 100 poses, density 0.40): almost every pose shares
+  landmarks with poses far away in time; there is no band around the
+  diagonal. The camera kept looking at the same scene from many viewpoints,
+  e.g. a robot surveying a small room or moving around one object. The problem
+  is small but dense, so sparse solvers gain little.
+
+- Right plot (about 850 poses, density 0.014): the non-zeros concentrate in a
+  narrow band, so a pose shares landmarks only with its temporal neighbours,
+  as when a robot explores a large building and keeps leaving the observed
+  scene behind. The few off-diagonal entries are places visited a second
+  time, i.e. loop closures: the segment that couples poses 270-350 with poses
+  500-570 runs parallel to the diagonal (that stretch was traversed again in
+  the same direction), and isolated points couple the first poses with poses
+  around 630 and poses around 640 with poses around 820. The thicker band near
+  poses 650-730 means the robot stayed longer in one area.

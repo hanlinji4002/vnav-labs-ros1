@@ -1,0 +1,69 @@
+LAB7 Deliverable 3 - Feature-based Methods for SLAM (ORB-SLAM)
+==============================================================
+
+ORB-SLAM runs three threads that share one map and one place-recognition
+database; the same ORB features serve all of them.
+
+
+1. One sentence per module
+--------------------------
+- Tracking localizes the camera in every frame: it extracts ORB features,
+  predicts the pose with a constant-velocity model (or relocalizes with the
+  place-recognition module when tracking is lost), refines it by matching the
+  visible local map and motion-only bundle adjustment, and decides whether the
+  frame becomes a keyframe.
+
+- Local mapping processes each new keyframe: it updates the covisibility
+  graph, removes unreliable recent map points, triangulates new points with
+  neighbouring keyframes, runs local bundle adjustment on the keyframe, its
+  covisible neighbours and their points, and discards redundant keyframes.
+
+- Loop closing searches every new keyframe for a previously visited place,
+  verifies the candidate with a similarity transformation, fuses the
+  duplicated map points and corrects the accumulated drift, including scale,
+  by a pose-graph optimization over the essential graph.
+
+- Place recognition is a bag-of-words database (DBoW2 on an ORB vocabulary);
+  it returns keyframes that look like the query image and is used for loop
+  detection and for relocalization.
+
+- Map stores the map points and keyframes together with the covisibility
+  graph (keyframes that share points), its spanning tree and the essential
+  graph, a sparse subgraph used for loop correction.
+
+- Map initialization computes a homography and a fundamental matrix in
+  parallel from two frames, selects the model that fits the scene (planar or
+  general) and creates the first map without user intervention.
+
+
+2. How a loop closure is verified
+---------------------------------
+A loop is accepted only after four successive checks:
+
+(1) Appearance. The bag-of-words score of a candidate must exceed s_min, the
+    lowest score between the current keyframe and its own neighbours in the
+    covisibility graph; keyframes directly connected to the current one are
+    discarded.
+(2) Temporal consistency. Three consecutive keyframes must each return a
+    candidate, and these candidates must be connected in the covisibility
+    graph.
+(3) Geometry. ORB matches between the map points of the two keyframes give
+    3D-3D correspondences; RANSAC with Horn's method estimates a similarity
+    transformation Sim(3), and the candidate is rejected if too few
+    correspondences are inliers.
+(4) Guided search. The transformation is optimized, more correspondences are
+    searched with it and it is optimized again; the loop is accepted only if
+    enough inliers support the final Sim(3).
+
+
+3. Effect of an incorrect loop closure
+--------------------------------------
+The pose-graph optimization over the essential graph is a least-squares
+problem without a robust mechanism: every loop edge is trusted as much as a
+correct one. A false edge states that two different places coincide, so the
+optimizer bends the whole trajectory to satisfy it and spreads the error over
+all keyframes; the map points of the two places are fused, which also corrupts
+later tracking and local bundle adjustment. ORB-SLAM cannot detect or undo a
+loop afterwards, so the map stays inconsistent. This is why the acceptance
+tests are conservative: the system prefers missing a loop to accepting a
+wrong one.

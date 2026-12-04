@@ -1,0 +1,75 @@
+LAB7 Deliverable 4 (optional) - Direct Methods for SLAM (LSD-SLAM)
+==================================================================
+
+
+1. Modules of LSD-SLAM
+----------------------
+- Tracking estimates the rigid-body pose of each new frame with respect to the
+  current keyframe by direct image alignment: it minimizes the
+  variance-normalized photometric error over the pixels that have a depth
+  estimate, starting from the pose of the previous frame.
+
+- Depth map estimation uses the tracked frames either to refine the
+  semi-dense inverse depth map of the current keyframe with many
+  small-baseline stereo comparisons, filtered per pixel, or, when the camera
+  has moved too far, to create a new keyframe whose depth map is initialized
+  by projecting the points of the previous one.
+
+- Map optimization inserts each finished keyframe into a pose graph, finds
+  loop closures to nearby keyframes with direct image alignment on Sim(3),
+  which makes the scale drift observable, and optimizes the graph continuously
+  in the background.
+
+
+2. Comparison with ORB-SLAM
+---------------------------
+Similarities: both are monocular, keyframe-based systems with three parallel
+tasks (tracking every frame, building the local map, optimizing the global
+map), both run in real time on a CPU, and both close loops with a pose graph
+over similarity transformations so that scale drift is corrected.
+
+Differences (the central one is the error that is minimized: ORB-SLAM matches
+keypoints and minimizes the reprojection error, LSD-SLAM uses the image
+intensities directly and minimizes the photometric error, without any feature
+extraction):
+
+                     ORB-SLAM                        LSD-SLAM
+  Input used         ORB keypoints + descriptors     all pixels with enough
+                                                     intensity gradient
+  Error              geometric (reprojection)        photometric (intensity
+                                                     difference)
+  Data association   explicit descriptor matching,   implicit, through the warp
+                     verified by RANSAC              of the current pose/depth
+  Map                sparse 3D points                semi-dense depth maps
+                                                     attached to keyframes
+  Structure          bundle adjustment of points     per-pixel depth filtering;
+                     and poses jointly               poses and depth are not
+                                                     optimized jointly
+  Loop detection     bag of words on the same        nearby keyframes (appearance
+                     ORB features                    for large loops), verified
+                                                     by direct alignment
+  Initialization     two-view geometry with          random depth map that
+                     model selection                 converges with the first
+                                                     motions
+
+
+3. Robustness to illumination changes and occlusions
+----------------------------------------------------
+The feature-based approach is expected to be more robust in both cases.
+
+Illumination: the photometric error assumes that a scene point has the same
+intensity in both images. A change of exposure, gain or lighting violates this
+for every pixel at once and biases the alignment, unless the brightness change
+is modelled explicitly (the affine brightness parameters of DSO and LDSO). ORB
+uses FAST corners and a binary descriptor built from intensity comparisons
+inside a patch; both depend on the order of the intensities rather than on
+their values, so they are largely unaffected by monotonic brightness changes.
+
+Occlusions: an occluded keypoint simply finds no match, or a wrong one that
+RANSAC and the robust cost of bundle adjustment reject as an outlier, and the
+remaining matches are unaffected. In a direct method the occluded pixels still
+enter the cost with large residuals; there is no explicit data association to
+verify, so the only protection is a robust norm on the residuals, and a large
+occlusion can pull the alignment away. Descriptor matching also tolerates much
+larger viewpoint changes, whereas direct alignment needs a good initial pose
+and small inter-frame motion.

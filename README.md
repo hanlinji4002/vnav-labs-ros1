@@ -68,3 +68,19 @@ Frame-to-frame relative pose of the drone camera with OpenGV on the office seque
 | [`lab6/code`](lab6/code) | Code (the four estimators with and without RANSAC, RPE, OpenGV patch, data conversion, demo scripts) for an Apple-silicon Mac (Ubuntu 20.04 arm64 virtual machine) |
 | [`lab6/deliverable12answer`](lab6/deliverable12answer) | Answers to Deliverables 1 and 2 |
 | [`lab6/results`](lab6/results) | Figures, screenshots, statistics table and answers to Deliverables 3-5 |
+
+## LAB7: SLAM System Comparison
+
+Kimera-VIO (stereo-inertial odometry), ORB-SLAM3 (stereo-inertial SLAM) and, as the bonus, the monocular direct method LDSO, each run in a Docker container (the `lab9` folder of the MIT repository, built for arm64) on the full EuRoC sequence MH_01_easy and evaluated with evo against the ground truth. Trajectories after alignment (Sim(3) for LDSO, which has no metric scale):
+
+![Kimera, ORB-SLAM3 and LDSO aligned to the ground truth](lab7/results/figures/evo_all_xy_trajectories.png)
+
+- Without alignment the two stereo-inertial trajectories differ by a 110.6° rotation because each system uses its own world frame; ORB-SLAM3 writes nanosecond timestamps that have to be converted to seconds before evo can match them with the ground truth.
+- APE RMSE after SE(3) alignment over the 80.63 m flight: ORB-SLAM3 0.042 m, Kimera 0.192 m (odometry with loop closure off, so its drift is never removed). LDSO: 1.520 m with SE(3), 0.043 m after Sim(3) alignment (scale 1.498), and the only one of the three whose loop closures take effect here.
+
+| Folder | Content |
+|---|---|
+| [`lab7/lab7要求.md`](lab7/lab7要求.md) | Requirements of the lab |
+| [`lab7/code`](lab7/code) | Code (Dockerfiles incl. LDSO for arm64, Kimera parameters, timestamp and result-file conversion, run, screenshot and demo scripts) for an Apple-silicon Mac (Ubuntu 20.04 arm64 virtual machine, Docker) |
+| [`lab7/deliverable12345answer`](lab7/deliverable12345answer) | Answers to Deliverables 1-5 (4 and 5 optional) |
+| [`lab7/results`](lab7/results) | Trajectories, figures, screenshots, statistics table and answers to Deliverables 6-7 |

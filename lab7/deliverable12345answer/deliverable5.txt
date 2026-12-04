@@ -1,0 +1,83 @@
+LAB7 Deliverable 5 (optional) - From Landmark-based SLAM to Rotation Estimation
+===============================================================================
+
+Problem (poses (t_i, R_i), i = 1..N; landmarks p_k, k = 1..M; landmark
+measurements pbar_ik on the edges E_l; odometry (tbar_ij, Rbar_ij) on E_o):
+
+  min   sum_{(i,k) in E_l} || R_i^T (p_k - t_i) - pbar_ik ||^2
+        + sum_{(i,j) in E_o} ( || R_i^T (t_j - t_i) - tbar_ij ||^2
+                               + || R_j - R_i Rbar_ij ||_F^2 )          (1)
+  over t_i, p_k in R^3, R_i in SO(3).
+
+
+Claim: (1) is an optimization over the rotations only
+-----------------------------------------------------
+Step 1 - the positions appear linearly. The Euclidean norm is invariant under
+rotations, ||v|| = ||R_i v||, so
+
+  || R_i^T (p_k - t_i) - pbar_ik || = || p_k - t_i - R_i pbar_ik ||
+  || R_i^T (t_j - t_i) - tbar_ij || = || t_j - t_i - R_i tbar_ij ||
+
+Inside the norms, translations and landmark positions now appear linearly and
+are never multiplied by a rotation.
+
+Step 2 - matrix form. Collect the positions in
+x = (t_1, ..., t_N, p_1, ..., p_M) in R^{3(N+M)} and the rotations in
+r = (vec(R_1), ..., vec(R_N)) in R^{9N}. With R_i m = (m^T kron I_3) vec(R_i),
+every term of Step 1 is one block row of
+
+  f_p(x, r) = || A x - B r ||^2,    A = A_0 kron I_3,
+
+where A_0 (m x (N+M), m = |E_l| + |E_o|) is the incidence matrix of the graph
+whose nodes are the poses and the landmarks (row of an edge: -1 in the column
+of pose i, +1 in the column of landmark k or pose j), and B (3m x 9N) has the
+block mbar^T kron I_3 in the columns of pose i (mbar = pbar_ik or tbar_ij).
+The rotation terms depend on r alone:
+
+  || R_j - R_i Rbar_ij ||_F^2 = || vec(R_j) - (Rbar_ij^T kron I_3) vec(R_i) ||^2,
+
+and stacking them gives f_r(r) = || C r ||^2 with a sparse C. So (1) is
+
+  min_{R_i in SO(3)}  ( min_x || A x - B r ||^2 ) + || C r ||^2.        (2)
+
+Step 3 - eliminate the positions. For fixed rotations the inner problem is an
+unconstrained linear least-squares problem in x with normal equations
+A^T A x = A^T B r and minimizer
+
+  x*(r) = A^+ B r.                                                       (3)
+
+(A^T A = L kron I_3, with L = A_0^T A_0 the graph Laplacian, is singular
+because a common shift of all positions does not change the cost; the
+pseudo-inverse picks one solution, anchoring t_1 = 0 instead gives
+(A^T A)^-1 A^T for a connected graph; the residual is the same.)
+Substituting (3):
+
+  A x* - B r = -(I - A A^+) B r = -P B r,
+
+where P = I - A A^+ is the orthogonal projector onto the complement of the
+range of A (P^T = P = P^2), so min_x ||A x - B r||^2 = r^T B^T P B r.
+
+Result. Problem (1) is equivalent to
+
+  min_{R_1..R_N in SO(3)}  r^T Q r,     Q = B^T (I - A A^+) B + C^T C,
+
+which contains the rotations only; Q is symmetric positive semidefinite and
+depends on the measurements and the graph alone. After solving it, the optimal
+translations and landmarks follow in closed form from (3).            Q.E.D.
+
+
+Why the rotation-only problem can be more expensive
+---------------------------------------------------
+The elimination reduces the unknowns from 6N + 3M to 3N, but it destroys the
+property that makes optimization-based SLAM fast: sparsity. In (1) each
+measurement involves two variables, so the Gauss-Newton Hessian has the
+sparsity of the graph (Deliverable 1), and sparse Cholesky or QR with a good
+elimination order solves each iteration in time close to linear in the number
+of variables. Q contains A A^+ = A (A^T A)^+ A^T, i.e. the inverse of the graph
+Laplacian, which is dense for a connected graph: every rotation becomes
+coupled with every other one, exactly the fill-in of Deliverable 1 question 7.
+A dense 9N x 9N matrix costs O(N^2) memory and O(N^3) time per iteration,
+which for large N exceeds the cost of the larger but sparse original problem.
+Forming Q is itself expensive, and the problem stays non-convex because of the
+constraints R_i in SO(3). The reduced form pays off only when Q is never built
+explicitly and products Q r are evaluated with sparse solves, as SE-Sync does.

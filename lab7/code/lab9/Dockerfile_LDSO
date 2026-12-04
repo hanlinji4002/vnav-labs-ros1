@@ -1,0 +1,30 @@
+# LDSO on top of the ORB-SLAM3 image (reuses its OpenCV 4.4, Pangolin 0.6, Eigen and Boost)
+FROM orbslam:latest
+WORKDIR /workspace
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y libgoogle-glog-dev libgflags-dev libsuitesparse-dev libzip-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 https://github.com/tum-vision/LDSO.git
+
+# arm64: LDSO includes an SSE2NEON.h that is not shipped in its repository
+COPY ldso/SSE2NEON.h LDSO/include/internal/OptimizationBackend/SSE2NEON.h
+RUN cd LDSO \
+    && sed -i "s|-Wno-missing-braces\")|-Wno-missing-braces -fsigned-char -include /workspace/LDSO/include/internal/OptimizationBackend/SSE2NEON.h\")|" CMakeLists.txt \
+    && grep -q SSE2NEON CMakeLists.txt
+
+# same three steps as LDSO/make_project.sh (x86-only switches of DBoW3 turned off)
+RUN cd LDSO/thirdparty/DBoW3 && mkdir build && cd build \
+    && cmake -DCMAKE_BUILD_TYPE=Release -DUSE_SSE=OFF -DUSE_SSE2=OFF -DUSE_SSE3=OFF -DUSE_MMX=OFF .. \
+    && make -j$(nproc)
+RUN cd LDSO/thirdparty/g2o && mkdir build && cd build \
+    && cmake -DCMAKE_BUILD_TYPE=Release .. \
+    && make -j$(nproc)
+RUN cd LDSO && mkdir build && cd build \
+    && cmake -DCMAKE_BUILD_TYPE=Release .. \
+    && make -j$(nproc)
+
+COPY run_ldso.sh run_ldso.sh
+CMD bash /workspace/run_ldso.sh

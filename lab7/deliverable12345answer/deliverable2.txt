@@ -1,0 +1,35 @@
+LAB7 Deliverable 2 - Well-begun is Half Done
+============================================
+
+Pose graph optimization is non-convex, so the iterative solver needs a good
+initial guess. Chaining all odometry measurements from the start accumulates
+the noise of every edge along the way.
+
+
+Proposed initialization
+-----------------------
+1. Fix the first pose to the identity (the root).
+2. Build a spanning tree of the whole pose graph rooted at that pose with
+   breadth-first search; odometry AND loop-closure edges are candidates.
+3. Initialize every other pose by composing the relative measurements along
+   the unique tree path from the root to it.
+
+
+Rationale
+---------
+Breadth-first search reaches every node through a path with the smallest
+number of edges, so each pose is obtained by chaining as few noisy
+measurements as the graph allows, instead of all odometry measurements since
+the start. A node next to a loop closure is reached through that single edge
+rather than through the whole loop.
+
+Example: seven poses in a loop, odometry x1 -> x2 -> ... -> x7 and one loop
+closure x7 - x1. Chaining odometry accumulates the noise of six measurements at
+x7; the breadth-first tree rooted at x1 (x1 -> x2 -> x3 -> x4 and
+x1 -> x7 -> x6 -> x5) reaches every pose with at most three.
+
+If the measurement covariances are known, the shortest-path tree with the edge
+uncertainty as weight (a minimum-uncertainty spanning tree) is the same idea
+with a better criterion. This is the spanning-tree initialization offered by
+g2o and discussed by Carlone et al. on initialization for pose graph
+optimization.

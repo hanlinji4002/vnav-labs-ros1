@@ -1,0 +1,155 @@
+LAB7 answers, Deliverables 6-7 (team part)
+==========================================
+
+Table: results/stats.md (from the evo result archives).
+Figures: results/figures (evo plots, error figure, screenshots of the three systems).
+Trajectories: results/traj (raw outputs and the converted TUM files).
+Data: EuRoC MH_01_easy (ASL format): 3682 stereo pairs of 752 x 480 at 20 Hz,
+IMU at 200 Hz, 36382 ground-truth states, 181.9 s, 80.63 m.
+Software: Docker 28.1.1 on Ubuntu 20.04 arm64; images built from the Dockerfiles of
+the lab (orbslam, kimera) and a third one for LDSO; evo 1.31.1.
+
+
+Deliverable 6 - Performance Comparison
+--------------------------------------
+
+Docker and images
+  Docker Engine installed with "Install using the repository" (focal, arm64),
+  hello-world runs. Images built one after the other: orbslam (OpenCV 4.4,
+  Pangolin 0.6, ORB-SLAM3) 8.5 min, 4.87 GB; kimera (GTSAM 4.2, OpenGV, DBoW2,
+  Kimera-RPGO, Kimera-VIO) 17 min, 2.55 GB. Both compile on arm64 without source
+  changes. Two adaptations to the current upstream repositories: the Kimera-VIO
+  branch feature/prerelease no longer exists (Dockerfile now clones master), and
+  master renamed the loop-closure parameter use_pnp_pose_recovery to
+  pose_recovery_type (one key renamed in params/LcdParams.yaml; loop closure is
+  off in this lab, so results are not affected). Screenshot: shot_docker.png.
+
+Running the systems on the full MH_01_easy sequence
+  ORB-SLAM3 (stereo-inertial EuRoC example, viewer on) plays the sequence in
+  real time: 1200 ORB features per image, two map resets in the first seconds
+  ("not enough motion for initializing"), then IMU initialization and two
+  visual-inertial bundle adjustments; no loop closure or map merge. It writes
+  3678 poses (every tracked frame); final map 123 keyframes, about 10 000 points.
+  Screenshots: shot_orb_frame.png, shot_orb_map.png.
+  Kimera-VIO (stereoVIOEuroc, parameters of the lab: at most 300 features, a
+  keyframe every 0.2 s, IMU preintegration, fixed-lag smoother, loop closure off)
+  skips the first 50 frames, initializes from the ground truth and processes the
+  remaining 3632 frames in 31.7 s (about 6x real time; 7.1 ms per frame front
+  end, 17.7 ms per keyframe back end). "Pipeline successful? Yes!"; traj_vio.csv
+  has 811 keyframe states. Screenshots: shot_kimera.png, shot_kimera_tracks.png.
+
+Fixing the timestamps
+  evo reads the TUM format (t x y z qx qy qz qw, t in seconds). ORB-SLAM3 writes
+  the right columns but copies the EuRoC timestamps in nanoseconds, so read as
+  seconds they are 1e9 too large and evo finds no ground-truth pose with a
+  matching time. Kimera writes an EuRoC CSV (ns, qw first, plus velocity and
+  biases). fix_timestamps.py divides the ORB-SLAM3 stamps by 1e9 and converts the
+  Kimera CSV to TUM with evo's file interface (the handout says "to nanoseconds";
+  the conversion is in fact from nanoseconds to seconds).
+    CameraTrajectory.txt  1403636579963555584.000000 0.000 -0.000 -0.000 ...
+    orb_slam3.txt         1.403636579963555574e+09 0.000 -0.000 -0.000 ...
+    traj_vio.csv          1403636582313555456,4.712,-1.789,0.685,0.526,-0.159,...
+    kimera.txt            1.403636582313555479e+09 4.712 -1.789 0.685 ... 0.526
+
+The two trajectories (evo_traj tum kimera.txt orb_slam3.txt --plot)
+  Figures: evo_unaligned_*.png. The two estimates of the same flight do not lie
+  on top of each other:
+  1. Different world frames (dominant effect). ORB-SLAM3 expresses all poses
+     relative to its first keyframe (starts at the origin, axes of the IMU at the
+     start; its z reaches 9.5 m although the vehicle never climbs more than about
+     2.5 m). Kimera is initialized from the ground truth, so it starts at
+     (4.71, -1.79, 0.69) m in the motion-capture frame with z up. The curves are
+     related by a rigid transformation: the alignment below finds 110.6 deg and
+     5.05 m for ORB-SLAM3 against 1.0 deg and 0.32 m for Kimera.
+  2. Same shape and scale: the static phase at the beginning, the loops through
+     the hall and the return to the start; path lengths 79.22 m (Kimera) and
+     81.48 m (ORB-SLAM3) against 80.63 m, because both use stereo + IMU and
+     recover the metric scale.
+  3. Sampling: ORB-SLAM3 every tracked frame (3678 poses, 20 Hz, from 0.20 s
+     after the first image); Kimera keyframes only (811 poses, 5 Hz, from 2.55 s).
+  The plot cannot tell which estimate is more accurate; that needs a common frame
+  and the ground truth.
+
+Comparison with the ground truth (evo_traj ... --ref data.tum --plot --align)
+  Figures: evo_aligned_*.png, fig_ape.png, evo_ape_*_map.png.
+  With --align, evo associates every pose with the ground-truth pose closest in
+  time (at most 0.01 s apart) and computes the SE(3) transformation that
+  minimizes the squared position differences (Umeyama, closed form). The scale is
+  not corrected since both systems are metric (a scale factor changes it by only
+  1.7 % for Kimera and 0.8 % for ORB-SLAM3).
+
+                                Kimera   ORB-SLAM3
+    APE RMSE, not aligned (m)   0.371    6.279
+    APE RMSE, SE(3) aligned     0.192    0.042
+    APE max, SE(3) aligned      0.400    0.091
+    RPE RMSE over 1 m           0.031    0.020
+
+  1. Accuracy: ORB-SLAM3 0.042 m RMSE (0.05 % of the path, never more than
+     0.091 m; its authors report 0.036 m on this sequence). Kimera 0.192 m, 4.6
+     times larger.
+  2. Where the error is: ORB-SLAM3's error is spread evenly (std 0.017 m).
+     Kimera's is largest at the two ends (0.309 m RMSE in the first 45 s against
+     0.165 m afterwards), the signature of drift: without alignment its error is
+     1 cm at the first keyframe and grows to 0.66 m at the last one; the
+     alignment spreads this drift over the trajectory.
+  3. Local accuracy: over 1 m of motion the two are close (0.031 / 0.020 m);
+     Kimera's global error comes from summing many small errors.
+  4. Explanation: Kimera runs as pure visual-inertial odometry - a fixed-lag
+     smoother optimizes only the last few seconds, landmarks are dropped when they
+     leave the window and loop closure is off, so nothing removes the drift.
+     ORB-SLAM3 keeps its map: in parts of the hall it has seen before it matches
+     the current image against old map points, which bounds the drift even
+     without a loop closure. Its saved trajectory also comes from keyframe poses
+     refined by all later bundle adjustments, whereas Kimera logs each pose as it
+     was estimated at that time.
+  5. Repeatability: Kimera runs its modules in parallel and faster than real
+     time, so runs differ (an earlier run gave 0.252 m); the ranking is the same.
+
+
+Deliverable 7 (optional) - LDSO
+-------------------------------
+
+Building and running
+  Third image on top of orbslam (reuses OpenCV, Pangolin, Eigen, Boost; adds
+  glog, SuiteSparse, libzip), then the three build steps of LDSO's own script:
+  1.7 min, 5.13 GB. On arm64 LDSO uses six x86 SSE intrinsics and includes a
+  translation header missing from its repository; a ten-line SSE2NEON.h maps them
+  to NEON (code/lab9/ldso). The result file has a varying number of spaces
+  between columns, which evo rejects; fix_ldso.py rewrites it (timestamps are
+  already in seconds).
+  ./bin/run_dso_euroc preset=0 files=<MH_01_easy>/mav0/cam0 (left camera only,
+  2000 active points, window of 5-7 keyframes, affine brightness estimated since
+  EuRoC has no photometric calibration): 3682 frames in 373 s, 31 loop
+  detections, 18 pose-graph optimizations, 707 keyframes written.
+  Screenshot: shot_ldso.png.
+
+Kimera, ORB-SLAM3 and LDSO
+  evo_traj tum kimera.txt orb_slam3.txt ldso.txt --ref data.tum --plot
+           --plot_mode xy --align --correct_scale
+  Figures: evo_all_*.png, evo_ape_ldso_map.png, fig_ape.png.
+
+                                Kimera   ORB-SLAM3   LDSO
+    APE RMSE, SE(3) aligned     0.192    0.042       1.520
+    APE RMSE, Sim(3) aligned    0.180    0.023       0.043  (scale 1.498)
+
+  1. Scale: a single camera cannot observe the metric scale, so LDSO's path is
+     53.06 m long instead of 80.63 m; the Sim(3) alignment finds a scale factor of
+     1.498 (79.49 m after scaling). Rigid alignment only: 1.520 m RMSE; scale
+     corrected: 0.043 m. For the two stereo-inertial systems the scale factor is
+     within 2 % of one and the correction changes little.
+  2. Accuracy of the shape: once scaled, LDSO follows the ground truth as closely
+     as ORB-SLAM3 and about four times better than Kimera, with one camera and no
+     IMU. The hall is well lit and textured and the vehicle moves slowly, which
+     favours photometric bundle adjustment over 2000 points. Its error is
+     smallest near the start and largest (up to 0.085 m) on the far loops.
+  3. Loop closure: LDSO is the only one of the three in which loop closures take
+     effect (Kimera has the module off, ORB-SLAM3 detects none here). Its
+     trajectory before pose-graph optimization has 0.055 m RMSE, so loop closing
+     improves the result by about 20 %.
+  4. Output and speed: Kimera and LDSO write keyframes only (811, 707),
+     ORB-SLAM3 every frame (3678). Kimera is by far the fastest (32 s for the
+     sequence), ORB-SLAM3 runs at the frame rate, LDSO needs about twice the
+     duration of the sequence.
+  5. Summary: ORB-SLAM3 gives the best metric trajectory (stereo, IMU and map
+     reuse). LDSO matches its shape, but only up to scale. Kimera, used as
+     odometry without loop closure, is metric and fast but drifts the most.
